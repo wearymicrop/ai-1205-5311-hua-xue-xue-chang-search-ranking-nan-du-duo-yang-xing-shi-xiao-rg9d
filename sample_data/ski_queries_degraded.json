@@ -1,0 +1,59 @@
+[
+  {
+    "request_id": "SKI-DEG-01",
+    "pass_intent": "LOCAL_DAY",
+    "skill_tier": "BLUE",
+    "season_month": 7,
+    "night_preference": false,
+    "top_k": 5,
+    "relevant_resorts": [],
+    "note": "Off-season month=7 triggers OOD season rejection for all non-indoor resorts"
+  },
+  {
+    "request_id": "SKI-DEG-02",
+    "pass_intent": "LOCAL_DAY",
+    "skill_tier": "BLACK",
+    "season_month": 12,
+    "night_preference": false,
+    "top_k": 4,
+    "relevant_resorts": [],
+    "custom_resorts": [
+      {
+        "resort_id": "RES-OOD-TROPIC",
+        "name": "热带低海拔异常传感器站",
+        "region": "TROPIC",
+        "dominant_tier": "GREEN",
+        "supported_tiers": ["GREEN"],
+        "accepted_passes": ["LOCAL_DAY"],
+        "base_elevation_m": -12.0,
+        "summit_elevation_m": 45.0,
+        "fresh_snow_24h_cm": 0.0,
+        "snow_base_cm": 0.0,
+        "ambient_temp_c": 31.5,
+        "hours_since_grooming": 96.0,
+        "groomed_ratio": 0.0,
+        "snowmaking_active": false,
+        "night_session_open": false,
+        "hours_to_night_close": 0.0,
+        "open_lifts": 0,
+        "total_lifts": 1,
+        "queue_wait_min": 0,
+        "historical_slot": 1,
+        "historical_clicks": 0,
+        "historical_impressions": 10
+      }
+    ],
+    "note": "OOD negative elevation & 31.5C ambient temperature triggers OOD_REJECTED"
+  },
+  {
+    "request_id": "SKI-DEG-03",
+    "pass_intent": "LOCAL_DAY",
+    "skill_tier": "BLUE",
+    "season_month": 12,
+    "night_preference": false,
+    "top_k": 4,
+    "relevant_resorts": [],
+    "custom_resorts": [],
+    "note": "Empty resort candidate list tests zero-division safety"
+  }
+]

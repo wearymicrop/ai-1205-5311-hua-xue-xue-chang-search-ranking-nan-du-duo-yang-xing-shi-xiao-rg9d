@@ -1,0 +1,42 @@
+[
+  {
+    "request_id": "SKI-NORM-01",
+    "pass_intent": "LOCAL_DAY",
+    "skill_tier": "BLUE",
+    "season_month": 12,
+    "night_preference": false,
+    "top_k": 6,
+    "relevant_resorts": [
+      "RES-JILIN-BEIDAHU",
+      "RES-XINJIANG-JIANGJUN",
+      "RES-CHONGLI-TAIWOO",
+      "RES-CHONGLI-WANLONG"
+    ]
+  },
+  {
+    "request_id": "SKI-NORM-02",
+    "pass_intent": "NIGHT_PASS",
+    "skill_tier": "GREEN",
+    "season_month": 1,
+    "night_preference": true,
+    "top_k": 5,
+    "relevant_resorts": [
+      "RES-JILIN-SONGHUA",
+      "RES-CHONGLI-FULONG",
+      "RES-XINJIANG-JIANGJUN"
+    ]
+  },
+  {
+    "request_id": "SKI-NORM-03",
+    "pass_intent": "SEASON_ALL",
+    "skill_tier": "BLACK",
+    "season_month": 2,
+    "night_preference": false,
+    "top_k": 5,
+    "relevant_resorts": [
+      "RES-XINJIANG-KEKETUOHAI",
+      "RES-JILIN-BEIDAHU",
+      "RES-CHONGLI-WANLONG"
+    ]
+  }
+]

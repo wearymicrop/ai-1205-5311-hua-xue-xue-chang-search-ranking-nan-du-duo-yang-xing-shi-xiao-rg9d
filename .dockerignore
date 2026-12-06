@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.sqlite*
+.git/
+.pytest_cache/
+.env
+data/
+logs/
+dist/
+build/

@@ -1,0 +1,42 @@
+{
+  "feature_mixer": {
+    "min_base_elevation_m": 150.0,
+    "max_summit_elevation_m": 5600.0,
+    "max_ambient_temp_c": 22.0,
+    "min_ambient_temp_c": -45.0,
+    "valid_season_months": [10, 11, 12, 1, 2, 3, 4, 5],
+    "ood_requires_snowmaking_above_c": 6.0
+  },
+  "intent_ranker": {
+    "temperature": 1.25,
+    "min_raw_logit": 0.45,
+    "max_free_energy": -0.35,
+    "min_accept_prob": 0.12,
+    "propensity_decay": 0.75,
+    "min_propensity": 0.10
+  },
+  "snowpack_decay": {
+    "melt_threshold_c": 0.5,
+    "melt_rate_per_deg_hour": 0.032,
+    "fresh_snow_bonus_scale": 0.015,
+    "min_exp_exponent": -60.0,
+    "max_exp_exponent": 20.0,
+    "night_urgency_window_hours": 3.5,
+    "night_urgency_boost": 0.42
+  },
+  "piste_diversify": {
+    "default_top_k": 6,
+    "max_consecutive_same_tier": 2,
+    "max_consecutive_same_region": 2,
+    "tier_shares": {
+      "GREEN": 0.25,
+      "BLUE": 0.35,
+      "BLACK": 0.25,
+      "PARK": 0.15
+    }
+  },
+  "lift_fence": {
+    "max_queue_wait_min": 35,
+    "min_open_lift_ratio": 0.25
+  }
+}

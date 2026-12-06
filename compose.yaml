@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "18411:8000"
+    environment:
+      SKI_RANK_HOST: "0.0.0.0"
+      SKI_RANK_PORT: "8000"
+      SKI_RANK_DB_PATH: "/app/data/ski_resort_rank.db"
+      SKI_RANK_POLICY_PATH: "/app/configs/ski_rank_policy.json"
+      SKI_RANK_SEED_PATH: "/app/sample_data/resort_inventory_seed.json"
+    volumes:
+      - ski_resort_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  ski_resort_data:
