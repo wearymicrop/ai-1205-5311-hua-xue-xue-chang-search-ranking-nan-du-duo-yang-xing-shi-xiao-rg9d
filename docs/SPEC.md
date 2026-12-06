@@ -23,6 +23,9 @@ resort_slot_ledger ───┴────────────────�
 - **融雪指数衰减**：`decay = exp(clamp(-melt_rate * max(0, temp - melt_threshold) * hours, min_exp, max_exp))`。
 - **最大余额配额**：`floor(share_i * K)` 后将余数 `K - sum(floor)` 按小数余额降序逐一分配，确保严格守恒。
 - **批不变性**：特征缩放与精排打分均使用固定物理量纲，不依赖候选集均值/极值或 Padding 掩码长度。
+- **终排贡献融合**：`rerank_score = base_utility + night_urgency_contribution - congestion_contribution`。夜场紧迫（闭场窗口内越近越高，上限 `night_urgency_weight`）与缆车拥堵（队列 20→30 分钟线性、开放比例低于 1/4 触发，上限 `congestion_weight`）均按固定物理锚点有界归一，融合后尺度不失真，且保持意图分 `1000x` 缩放不变性。
+- **拥堵支配约束**：开放不足 1/4 或排队超 30 分钟的雪场，在同等雪质（分位数相等）下不得排在顺畅雪场之前。
+- **审计对账闸门**：审计逐雪场核验贡献分解 `base + night - congestion == rerank_score`，任一对不上即抛出 `ContributionReconciliationError`（HTTP 409 `CONTRIBUTION_RECONCILIATION_FAILED`），不得落盘发布。
 
 ## 4. HTTP 端点与 CLI 子命令
 

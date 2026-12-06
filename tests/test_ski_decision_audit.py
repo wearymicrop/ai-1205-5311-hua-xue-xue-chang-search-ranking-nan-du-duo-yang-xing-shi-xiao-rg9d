@@ -7,9 +7,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from ski_resort_rank.core import ResortStateDB
+from ski_resort_rank.core import ContributionReconciliationError, ResortStateDB
 from ski_resort_rank.piste_tier_diversify.contracts import DiversifiedRankItem, DiversifiedSlate
 from ski_resort_rank.ski_decision_audit import SkiDecisionAuditService
+from ski_resort_rank.ski_decision_audit.audit_journal import (
+    reconcile_contributions,
+    reconcile_ranked_dicts,
+)
 
 
 class TestSkiDecisionAudit(unittest.TestCase):
@@ -71,6 +75,72 @@ class TestSkiDecisionAudit(unittest.TestCase):
             self.assertTrue(written.is_file())
             doc = json.loads(written.read_text(encoding="utf-8"))
             self.assertEqual(doc["record_count"], 1)
+
+    def _fused_slate(self) -> DiversifiedSlate:
+        base, night, cong = 0.60, 0.12, 0.05
+        return DiversifiedSlate(
+            status_code="OK",
+            quota_version=1,
+            requested_top_k=2,
+            target_quotas={"GREEN": 1, "BLUE": 1},
+            actual_tier_counts={"GREEN": 1, "BLUE": 1},
+            quota_conservation_ok=True,
+            items=(
+                DiversifiedRankItem(
+                    1, "RES-FUSED-1", "GREEN", "JILIN", base + night - cong, 0.9, 0.8, True,
+                    base_utility=base,
+                    night_urgency_contribution=night,
+                    congestion_contribution=cong,
+                    congestion_norm=0.2,
+                    congestion_impeded=False,
+                ),
+                DiversifiedRankItem(2, "RES-FUSED-2", "BLUE", "ALTAY", 0.55, 0.8, 0.7, True),
+            ),
+        )
+
+    def test_fused_slate_contributions_reconcile_and_persist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ResortStateDB(Path(tmp) / "ski.db")
+            audit = SkiDecisionAuditService(db)
+            rec = audit.record("REQ-FUSE", 1, 1, "NIGHT_PASS", "GREEN", self._fused_slate(), [])
+            self.assertTrue(rec.contribution_reconciliation_ok)
+            self.assertEqual(rec.contribution_mismatch_ids, ())
+            fetched = audit.fetch_history(request_id="REQ-FUSE")[0]
+            self.assertTrue(fetched.contribution_reconciliation_ok)
+            item = fetched.ranked_items[0]
+            self.assertAlmostEqual(
+                item["base_utility"] + item["night_urgency_contribution"] - item["congestion_contribution"],
+                item["rerank_score"],
+                places=6,
+            )
+
+    def test_unreconciled_contribution_blocks_publication(self) -> None:
+        """A slate whose per-resort decomposition does not add up must not be published."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ResortStateDB(Path(tmp) / "ski.db")
+            audit = SkiDecisionAuditService(db)
+            # Simulate scale distortion: score no longer equals base + night - congestion.
+            bad_base, night, cong = 0.60, 0.12, 0.05
+            bad_score = 0.60 + night - cong + 0.30
+            bad_item = DiversifiedRankItem(
+                1, "RES-BAD", "GREEN", "JILIN", bad_score, 0.9, 0.8, True,
+                base_utility=bad_base,
+                night_urgency_contribution=night,
+                congestion_contribution=cong,
+            )
+            bad_slate = DiversifiedSlate("OK", 1, 1, {"GREEN": 1}, {"GREEN": 1}, True, (bad_item,))
+            ok, mismatch_ids = reconcile_contributions(bad_slate)
+            ok2, mismatch_ids2 = reconcile_ranked_dicts([bad_item.to_dict()])
+            self.assertFalse(ok)
+            self.assertEqual(mismatch_ids, ("RES-BAD",))
+            self.assertFalse(ok2)
+            self.assertIn("RES-BAD", mismatch_ids2)
+
+            with self.assertRaises(ContributionReconciliationError) as err:
+                audit.record("REQ-BAD", 1, 1, "LOCAL_DAY", "GREEN", bad_slate, [])
+            self.assertEqual(err.exception.mismatch_ids, ("RES-BAD",))
+            # Nothing was published to the WAL audit log.
+            self.assertEqual(audit.fetch_history(request_id="REQ-BAD"), [])
 
     def test_replay_verification_detects_identical_and_changed_slates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

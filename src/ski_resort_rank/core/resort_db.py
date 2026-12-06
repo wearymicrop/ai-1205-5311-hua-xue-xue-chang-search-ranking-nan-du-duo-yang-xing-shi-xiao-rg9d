@@ -25,6 +25,18 @@ class QuotaVersionConflict(RuntimeError):
         )
 
 
+class ContributionReconciliationError(RuntimeError):
+    """Raised when a slate's per-resort contribution decomposition fails audit reconciliation."""
+
+    def __init__(self, request_id: str, mismatch_ids: tuple[str, ...]) -> None:
+        self.request_id = request_id
+        self.mismatch_ids = mismatch_ids
+        super().__init__(
+            f"Contribution reconciliation failed for request {request_id}: "
+            f"mismatched resorts {list(mismatch_ids)}"
+        )
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -116,6 +128,21 @@ class ResortStateDB:
                 CREATE INDEX IF NOT EXISTS idx_ski_audit_req ON ski_decision_audit_log(request_id);
                 """
             )
+            # Migrate legacy audit tables in place: contribution reconciliation audit metadata.
+            existing_cols = {
+                str(row["name"])
+                for row in conn.execute("PRAGMA table_info(ski_decision_audit_log);").fetchall()
+            }
+            if "contribution_ok" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE ski_decision_audit_log "
+                    "ADD COLUMN contribution_ok INTEGER NOT NULL DEFAULT 1;"
+                )
+            if "contribution_mismatch_json" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE ski_decision_audit_log "
+                    "ADD COLUMN contribution_mismatch_json TEXT NOT NULL DEFAULT '[]';"
+                )
         finally:
             conn.close()
 

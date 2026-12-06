@@ -1,6 +1,7 @@
 """Core SQLite WAL state repository, hashing, and atomic file primitives."""
 
 from .resort_db import (
+    ContributionReconciliationError,
     QuotaVersionConflict,
     ResortStateDB,
     hash_canonical_json,
@@ -10,6 +11,7 @@ from .resort_db import (
 )
 
 __all__ = [
+    "ContributionReconciliationError",
     "QuotaVersionConflict",
     "ResortStateDB",
     "hash_canonical_json",

@@ -19,6 +19,12 @@ class PisteTierDiversifyService:
         self.default_top_k = int(cfg.get("default_top_k", 6))
         self.max_consecutive_same_tier = int(cfg.get("max_consecutive_same_tier", 2))
         self.max_consecutive_same_region = int(cfg.get("max_consecutive_same_region", 2))
+        self.night_urgency_weight = float(cfg.get("night_urgency_weight", 0.20))
+        self.congestion_weight = float(cfg.get("congestion_weight", 0.24))
+        self.queue_soft_min = float(cfg.get("congestion_queue_soft_min", 20.0))
+        self.queue_hard_min = float(cfg.get("congestion_queue_hard_min", 30.0))
+        self.queue_impeded_min = float(cfg.get("congestion_impeded_queue_min", 30.0))
+        self.open_ratio_floor = float(cfg.get("congestion_open_ratio_floor", 0.25))
 
     def diversify(
         self,
@@ -31,13 +37,19 @@ class PisteTierDiversifyService:
         k = max(1, int(top_k or self.default_top_k))
         effective_slots = min(k, len(eligible_resorts))
         plan = slot_ledger.compute_quotas(total_slots=effective_slots, snapshot=quota_policy)
-        status_code, items, actual_counts = rerank_with_tier_quotas(
+        status_code, items, actual_counts, reconciliation_ok = rerank_with_tier_quotas(
             eligible_resorts=eligible_resorts,
             intent_scores_by_id=intent_scores_by_id,
             target_quotas=plan.quotas_by_tier,
             top_k=k,
             max_consecutive_same_tier=self.max_consecutive_same_tier,
             max_consecutive_same_region=self.max_consecutive_same_region,
+            night_urgency_weight=self.night_urgency_weight,
+            congestion_weight=self.congestion_weight,
+            queue_soft_min=self.queue_soft_min,
+            queue_hard_min=self.queue_hard_min,
+            queue_impeded_min=self.queue_impeded_min,
+            open_ratio_floor=self.open_ratio_floor,
         )
         conservation_ok = plan.conservation_valid and (sum(actual_counts.values()) == len(items))
         return DiversifiedSlate(
@@ -48,6 +60,8 @@ class PisteTierDiversifyService:
             actual_tier_counts=actual_counts,
             quota_conservation_ok=conservation_ok,
             items=tuple(items),
+            contribution_reconciliation_ok=reconciliation_ok,
+            contribution_mismatch_ids=() if reconciliation_ok else tuple(i.resort_id for i in items),
         )
 
     @staticmethod

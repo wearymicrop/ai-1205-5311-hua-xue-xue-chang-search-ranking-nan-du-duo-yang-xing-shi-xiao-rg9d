@@ -15,7 +15,17 @@ from ski_resort_rank.snowpack_decay_eval.contracts import DecayScoredResort
 CFG_PATH = Path(__file__).resolve().parents[1] / "configs/ski_rank_policy.json"
 
 
-def _decay_item(rid: str, tier: str, region: str, snow_q: float, ips_w: float = 1.0) -> DecayScoredResort:
+def _decay_item(
+    rid: str,
+    tier: str,
+    region: str,
+    snow_q: float,
+    ips_w: float = 1.0,
+    capacity_penalty: float = 0.0,
+    open_lift_ratio: float = 1.0,
+    queue_wait_min: int = 0,
+    night_urgency_norm: float = 0.0,
+) -> DecayScoredResort:
     return DecayScoredResort(
         resort_id=rid,
         dominant_tier=tier,
@@ -23,10 +33,14 @@ def _decay_item(rid: str, tier: str, region: str, snow_q: float, ips_w: float = 
         lift_eligible=True,
         lift_primary_rule="OPEN",
         melt_decay_factor=1.0,
-        night_urgency_boost=0.0,
+        night_urgency_boost=night_urgency_norm,
         snowpack_quality_score=snow_q,
         combined_utility=snow_q,
         ips_weight=ips_w,
+        capacity_penalty=capacity_penalty,
+        open_lift_ratio=open_lift_ratio,
+        queue_wait_min=queue_wait_min,
+        night_urgency_norm=night_urgency_norm,
     )
 
 
@@ -116,6 +130,73 @@ class TestPisteTierDiversify(unittest.TestCase):
         q = PisteTierDiversifyService.quantile_calibrate({"A": 2.0, "B": 2.0, "C": 8.0})
         self.assertAlmostEqual(q["A"], q["B"], places=9)
         self.assertGreater(q["C"], q["A"])
+
+    def test_night_urgency_fused_rank_near_close_beats_far_at_equal_snow(self) -> None:
+        """At equal snowpack quality, the resort closer to night close ranks first."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger, div, snap = self._make_ledger(tmp)
+            pool = [
+                _decay_item("R-FAR", "GREEN", "JILIN", 0.80, night_urgency_norm=0.10),
+                _decay_item("R-NEAR", "BLACK", "ALTAY", 0.80, night_urgency_norm=1.00),
+            ]
+            intents = {r.resort_id: 0.6 for r in pool}
+            slate = div.diversify(pool, intents, snap, ledger, top_k=2)
+            self.assertEqual(slate.items[0].resort_id, "R-NEAR")
+            near = slate.items[0]
+            self.assertGreater(near.night_urgency_contribution, 0.0)
+
+    def test_congested_resort_never_precedes_equal_quality_flowing_resort(self) -> None:
+        """A resort with <25% lifts open or >30 min queue cannot outrank an equal-quality flowing one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger, div, snap = self._make_ledger(tmp)
+            pool = [
+                _decay_item("R-FLOW", "BLUE", "JILIN", 0.90),
+                _decay_item("R-JAM", "BLUE", "ALTAY", 0.90, capacity_penalty=0.6, open_lift_ratio=0.10, queue_wait_min=48),
+            ]
+            intents = {r.resort_id: 0.9 for r in pool}
+            slate = div.diversify(pool, intents, snap, ledger, top_k=2)
+            self.assertEqual(slate.items[0].resort_id, "R-FLOW")
+            jam = next(i for i in slate.items if i.resort_id == "R-JAM")
+            self.assertTrue(jam.congestion_impeded)
+            self.assertGreater(jam.congestion_contribution, 0.0)
+
+    def test_contributions_reconcile_per_resort(self) -> None:
+        """Every resort's final score equals base + night urgency - congestion and reconciles."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger, div, snap = self._make_ledger(tmp)
+            pool = [
+                _decay_item("R-1", "GREEN", "JILIN", 0.88, night_urgency_norm=0.7, queue_wait_min=25),
+                _decay_item("R-2", "BLUE", "ALTAY", 0.92, capacity_penalty=0.2, queue_wait_min=40),
+            ]
+            intents = {r.resort_id: r.snowpack_quality_score for r in pool}
+            slate = div.diversify(pool, intents, snap, ledger, top_k=2)
+            self.assertTrue(slate.contribution_reconciliation_ok)
+            for item in slate.items:
+                self.assertIsNotNone(item.base_utility)
+                expected = item.base_utility + item.night_urgency_contribution - item.congestion_contribution
+                self.assertAlmostEqual(expected, item.rerank_score, places=9)
+                self.assertGreaterEqual(item.night_urgency_contribution, 0.0)
+                self.assertGreaterEqual(item.congestion_contribution, 0.0)
+
+    def test_fused_contributions_invariant_to_1000x_intent_scaling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger, div, snap = self._make_ledger(tmp)
+            pool = [
+                _decay_item("R-1", "GREEN", "JILIN", 0.86, night_urgency_norm=0.5),
+                _decay_item("R-2", "BLUE", "ALTAY", 0.93, queue_wait_min=38),
+            ]
+            base_intents = {"R-1": 0.35, "R-2": 0.88}
+            s1 = div.diversify(pool, base_intents, snap, ledger, top_k=2)
+            s2 = div.diversify(pool, {k: v * 1000.0 for k, v in base_intents.items()}, snap, ledger, top_k=2)
+            self.assertEqual([i.resort_id for i in s1.items], [i.resort_id for i in s2.items])
+            self.assertEqual(
+                [round(i.night_urgency_contribution, 9) for i in s1.items],
+                [round(i.night_urgency_contribution, 9) for i in s2.items],
+            )
+            self.assertEqual(
+                [round(i.congestion_contribution, 9) for i in s1.items],
+                [round(i.congestion_contribution, 9) for i in s2.items],
+            )
 
 
 if __name__ == "__main__":

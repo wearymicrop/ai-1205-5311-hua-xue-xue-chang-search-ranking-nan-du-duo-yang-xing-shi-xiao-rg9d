@@ -131,6 +131,11 @@ def evaluate_snowpack_batch(
             max_exp_exponent=max_exp,
         )
         cap_penalty = lift_dec.capacity_penalty if lift_dec is not None else 0.0
+        open_lift_ratio = min(1.0, max(0.0, resort.open_lifts / max(1, resort.total_lifts)))
+        # Normalize urgency to [0, 1] against the configured ceiling so the final reranker
+        # can fuse it on the same scale as the quantile-calibrated channels.
+        urgency_norm = (urgency / night_boost_max) if night_boost_max > 0.0 else 0.0
+        urgency_norm = min(1.0, max(0.0, urgency_norm))
         combined = cand.calibrated_score + 0.65 * snow_quality + urgency - 0.50 * cap_penalty
         eligible.append(
             DecayScoredResort(
@@ -144,6 +149,10 @@ def evaluate_snowpack_batch(
                 snowpack_quality_score=snow_quality,
                 combined_utility=combined,
                 ips_weight=cand.ips_weight,
+                capacity_penalty=cap_penalty,
+                open_lift_ratio=open_lift_ratio,
+                queue_wait_min=int(resort.queue_wait_min),
+                night_urgency_norm=urgency_norm,
             )
         )
 

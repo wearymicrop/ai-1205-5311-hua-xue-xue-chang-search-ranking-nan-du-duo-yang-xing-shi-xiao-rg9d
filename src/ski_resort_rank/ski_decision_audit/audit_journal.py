@@ -7,9 +7,49 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
-from ..core import ResortStateDB, hash_canonical_json, safe_replace_json, utc_now_iso
+from ..core import ContributionReconciliationError, ResortStateDB, hash_canonical_json, safe_replace_json, utc_now_iso
 from ..piste_tier_diversify.contracts import DiversifiedSlate
 from .contracts import DecisionAuditRecord, RankingQualityMetrics, SlateReplayCheck
+
+
+def _clamp01(value: float) -> float:
+    return min(1.0, max(0.0, float(value)))
+
+
+# Tolerance absorbs the 6-decimal rounding applied by DiversifiedRankItem.to_dict().
+_RECON_TOLERANCE = 1e-5
+
+
+def reconcile_contributions(slate: DiversifiedSlate) -> tuple[bool, tuple[str, ...]]:
+    """Reconcile each resort's fused score against its two audited contributions.
+
+    rerank_score = base_utility + night_urgency_contribution - congestion_contribution.
+    A resort whose decomposition does not add up is flagged and blocks publication.
+    """
+    mismatches: list[str] = []
+    for item in slate.items:
+        if item.base_utility is None:
+            continue
+        expected = item.base_utility + item.night_urgency_contribution - item.congestion_contribution
+        if abs(expected - item.rerank_score) > _RECON_TOLERANCE * max(1.0, abs(item.rerank_score)):
+            mismatches.append(item.resort_id)
+    return (not mismatches), tuple(mismatches)
+
+
+def reconcile_ranked_dicts(ranked_items: Sequence[dict[str, Any]]) -> tuple[bool, tuple[str, ...]]:
+    """Reconcile persisted (rounded) ranked item dicts against their contribution fields."""
+    mismatches: list[str] = []
+    for item in ranked_items:
+        base = item.get("base_utility")
+        if base is None:
+            continue
+        night = float(item.get("night_urgency_contribution", 0.0))
+        congestion = float(item.get("congestion_contribution", 0.0))
+        expected = float(base) + night - congestion
+        score = float(item.get("rerank_score", 0.0))
+        if abs(expected - score) > _RECON_TOLERANCE * max(1.0, abs(score)):
+            mismatches.append(str(item.get("resort_id", "")))
+    return (not mismatches), tuple(mismatches)
 
 
 def calculate_ranking_metrics(
@@ -89,6 +129,10 @@ class SkiAuditLedgerStore:
         rejected_tuple = tuple(dict(r) for r in rejected_resorts)
         decision_hash = compute_slate_hash(slate, rejected_tuple)
         now = utc_now_iso()
+        reconciliation_ok, mismatch_ids = reconcile_ranked_dicts(ranked_dicts)
+        if not reconciliation_ok:
+            # Per-resort contributions do not add up: refuse to publish the slate.
+            raise ContributionReconciliationError(request_id, mismatch_ids)
 
         with self.db.run_locked_transaction() as conn:
             cur = conn.execute(
@@ -96,9 +140,10 @@ class SkiAuditLedgerStore:
                 INSERT INTO ski_decision_audit_log (
                     request_id, quota_version, lift_version, pass_intent, skill_tier,
                     status_code, ranked_json, rejected_json, conservation_ok,
-                    metrics_json, decision_hash, created_at_utc
+                    metrics_json, decision_hash, created_at_utc,
+                    contribution_ok, contribution_mismatch_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     request_id,
@@ -113,6 +158,8 @@ class SkiAuditLedgerStore:
                     json.dumps(metrics.to_dict(), ensure_ascii=False, sort_keys=True),
                     decision_hash,
                     now,
+                    1 if reconciliation_ok else 0,
+                    json.dumps(list(mismatch_ids), ensure_ascii=False),
                 ),
             )
             audit_id = int(cur.lastrowid)
@@ -128,6 +175,8 @@ class SkiAuditLedgerStore:
             ranked_items=ranked_dicts,
             rejected_resorts=rejected_tuple,
             conservation_ok=slate.quota_conservation_ok,
+            contribution_reconciliation_ok=reconciliation_ok,
+            contribution_mismatch_ids=mismatch_ids,
             metrics=metrics,
             decision_hash=decision_hash,
             created_at_utc=now,
@@ -142,7 +191,8 @@ class SkiAuditLedgerStore:
                 f"""
                 SELECT audit_id, request_id, quota_version, lift_version, pass_intent, skill_tier,
                        status_code, ranked_json, rejected_json, conservation_ok,
-                       metrics_json, decision_hash, created_at_utc
+                       metrics_json, decision_hash, created_at_utc,
+                       contribution_ok, contribution_mismatch_json
                 FROM ski_decision_audit_log
                 {sql_where}
                 ORDER BY audit_id DESC
@@ -174,6 +224,8 @@ class SkiAuditLedgerStore:
                     ranked_items=tuple(json.loads(row["ranked_json"])),
                     rejected_resorts=tuple(json.loads(row["rejected_json"])),
                     conservation_ok=bool(row["conservation_ok"]),
+                    contribution_reconciliation_ok=bool(row["contribution_ok"]),
+                    contribution_mismatch_ids=tuple(str(x) for x in json.loads(row["contribution_mismatch_json"])),
                     metrics=metrics,
                     decision_hash=str(row["decision_hash"]),
                     created_at_utc=str(row["created_at_utc"]),

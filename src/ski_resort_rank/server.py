@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .cli import SkiRankPipelineRunner, locate_runtime_files
-from .core import QuotaVersionConflict
+from .core import ContributionReconciliationError, QuotaVersionConflict
 from .slope_feature_mixer import SkiQueryContext
 
 API_ENDPOINTS: tuple[dict[str, str], ...] = (
@@ -148,16 +148,27 @@ class SkiRankHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/v1/rank/execute":
-            res = self.runner.execute_ranking(
-                request_id=str(body.get("request_id", "HTTP-SKI-01")),
-                pass_intent=str(body.get("pass_intent", "LOCAL_DAY")),
-                skill_tier=str(body.get("skill_tier", "BLUE")),
-                season_month=int(body.get("season_month", 12)),
-                night_preference=bool(body.get("night_preference", False)),
-                top_k=int(body.get("top_k", 6)),
-                relevant_resorts=body.get("relevant_resorts", ()),
-                persist_audit=bool(body.get("persist_audit", True)),
-            )
+            try:
+                res = self.runner.execute_ranking(
+                    request_id=str(body.get("request_id", "HTTP-SKI-01")),
+                    pass_intent=str(body.get("pass_intent", "LOCAL_DAY")),
+                    skill_tier=str(body.get("skill_tier", "BLUE")),
+                    season_month=int(body.get("season_month", 12)),
+                    night_preference=bool(body.get("night_preference", False)),
+                    top_k=int(body.get("top_k", 6)),
+                    relevant_resorts=body.get("relevant_resorts", ()),
+                    persist_audit=bool(body.get("persist_audit", True)),
+                )
+            except ContributionReconciliationError as err:
+                self._reply(
+                    HTTPStatus.CONFLICT,
+                    {
+                        "error": "CONTRIBUTION_RECONCILIATION_FAILED",
+                        "request_id": err.request_id,
+                        "mismatch_ids": list(err.mismatch_ids),
+                    },
+                )
+                return
             self._reply(HTTPStatus.OK, res)
             return
 

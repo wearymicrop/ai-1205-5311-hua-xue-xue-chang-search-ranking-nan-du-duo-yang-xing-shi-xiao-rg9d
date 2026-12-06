@@ -45,6 +45,8 @@ class DecisionAuditRecord:
     metrics: RankingQualityMetrics
     decision_hash: str
     created_at_utc: str
+    contribution_reconciliation_ok: bool = True
+    contribution_mismatch_ids: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,6 +60,8 @@ class DecisionAuditRecord:
             "ranked_items": list(self.ranked_items),
             "rejected_resorts": list(self.rejected_resorts),
             "conservation_ok": self.conservation_ok,
+            "contribution_reconciliation_ok": self.contribution_reconciliation_ok,
+            "contribution_mismatch_ids": list(self.contribution_mismatch_ids),
             "metrics": self.metrics.to_dict(),
             "decision_hash": self.decision_hash,
             "created_at_utc": self.created_at_utc,

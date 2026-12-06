@@ -28,6 +28,12 @@
     "default_top_k": 6,
     "max_consecutive_same_tier": 2,
     "max_consecutive_same_region": 2,
+    "night_urgency_weight": 0.20,
+    "congestion_weight": 0.24,
+    "congestion_queue_soft_min": 20.0,
+    "congestion_queue_hard_min": 30.0,
+    "congestion_impeded_queue_min": 30.0,
+    "congestion_open_ratio_floor": 0.25,
     "tier_shares": {
       "GREEN": 0.25,
       "BLUE": 0.35,

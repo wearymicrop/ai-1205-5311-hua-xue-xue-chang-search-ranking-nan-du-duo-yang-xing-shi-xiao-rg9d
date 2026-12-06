@@ -19,6 +19,12 @@ class DecayScoredResort:
     snowpack_quality_score: float
     combined_utility: float
     ips_weight: float
+    # Carried through from lift_capacity_fence + telemetry so the final reranker can
+    # fuse night urgency and lift congestion instead of silently dropping them.
+    capacity_penalty: float = 0.0
+    open_lift_ratio: float = 1.0
+    queue_wait_min: int = 0
+    night_urgency_norm: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -29,9 +35,13 @@ class DecayScoredResort:
             "lift_primary_rule": self.lift_primary_rule,
             "melt_decay_factor": round(self.melt_decay_factor, 6),
             "night_urgency_boost": round(self.night_urgency_boost, 6),
+            "night_urgency_norm": round(self.night_urgency_norm, 6),
             "snowpack_quality_score": round(self.snowpack_quality_score, 6),
             "combined_utility": round(self.combined_utility, 6),
             "ips_weight": round(self.ips_weight, 6),
+            "capacity_penalty": round(self.capacity_penalty, 6),
+            "open_lift_ratio": round(self.open_lift_ratio, 6),
+            "queue_wait_min": self.queue_wait_min,
         }
 
 

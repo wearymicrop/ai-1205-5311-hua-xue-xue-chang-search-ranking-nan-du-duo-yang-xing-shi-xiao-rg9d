@@ -17,6 +17,13 @@ class DiversifiedRankItem:
     quantile_intent: float
     quantile_snowpack: float
     quota_satisfied: bool
+    # Per-resort contribution decomposition so audits can reconcile each resort's
+    # final score against its base utility, night-urgency uplift and congestion discount.
+    base_utility: float | None = None
+    night_urgency_contribution: float = 0.0
+    congestion_contribution: float = 0.0
+    congestion_norm: float = 0.0
+    congestion_impeded: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -28,6 +35,11 @@ class DiversifiedRankItem:
             "quantile_intent": round(self.quantile_intent, 6),
             "quantile_snowpack": round(self.quantile_snowpack, 6),
             "quota_satisfied": self.quota_satisfied,
+            "base_utility": None if self.base_utility is None else round(self.base_utility, 6),
+            "night_urgency_contribution": round(self.night_urgency_contribution, 6),
+            "congestion_contribution": round(self.congestion_contribution, 6),
+            "congestion_norm": round(self.congestion_norm, 6),
+            "congestion_impeded": self.congestion_impeded,
         }
 
 
@@ -42,6 +54,8 @@ class DiversifiedSlate:
     actual_tier_counts: dict[str, int]
     quota_conservation_ok: bool
     items: tuple[DiversifiedRankItem, ...] = field(default_factory=tuple)
+    contribution_reconciliation_ok: bool = True
+    contribution_mismatch_ids: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -51,5 +65,7 @@ class DiversifiedSlate:
             "target_quotas": dict(self.target_quotas),
             "actual_tier_counts": dict(self.actual_tier_counts),
             "quota_conservation_ok": self.quota_conservation_ok,
+            "contribution_reconciliation_ok": self.contribution_reconciliation_ok,
+            "contribution_mismatch_ids": list(self.contribution_mismatch_ids),
             "items": [item.to_dict() for item in self.items],
         }
